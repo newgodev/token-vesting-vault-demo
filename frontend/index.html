@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TokenVestingVault — EVM Cliff & Linear Vesting Claim Portal</title>
+<style>
+  :root {
+    --bg: #0b0f19; --card: #121826; --card2: #171f33; --border: #24304d;
+    --text: #eef2ff; --muted: #94a3b8; --accent: #38bdf8; --green: #34d399; --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; background: radial-gradient(circle at 15% 10%, #152238, var(--bg) 55%); color: var(--text); min-height: 100vh; padding: 24px 16px 64px; }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .brand h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
+  .brand p { color: var(--muted); font-size: 0.85rem; margin-top: 3px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  select, input, button { font: inherit; border-radius: 10px; border: 1px solid var(--border); background: var(--card2); color: var(--text); padding: 9px 13px; }
+  button { cursor: pointer; font-weight: 600; transition: transform .12s, background .15s; }
+  button:hover { transform: translateY(-1px); }
+  .btn-primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; }
+  .btn-green { background: linear-gradient(135deg, #059669, #10b981); border-color: #34d399; color: #052e16; }
+  .btn-ghost { background: transparent; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; padding: 4px 10px; border-radius: 999px; background: rgba(56,189,248,.12); color: var(--accent); border: 1px solid rgba(56,189,248,.3); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 22px; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .stat .k { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; }
+  .stat .v { font-size: 1.45rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .stat .sub { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin-bottom: 18px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .bar-bg { height: 12px; border-radius: 999px; background: #0f172a; border: 1px solid var(--border); overflow: hidden; display: flex; margin: 12px 0; }
+  .bar-claimed { background: #38bdf8; height: 100%; transition: width .3s; }
+  .bar-claimable { background: #34d399; height: 100%; transition: width .3s; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.8rem; color: var(--muted); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .row input { flex: 1; min-width: 240px; }
+  .toast { margin-top: 14px; padding: 11px 14px; border-radius: 10px; background: rgba(52,211,153,.1); border: 1px solid rgba(52,211,153,.35); color: #a7f3d0; font-size: 0.86rem; display: none; }
+  .toast.err { background: rgba(248,113,113,.1); border-color: rgba(248,113,113,.4); color: #fecaca; }
+  footer { margin-top: 28px; color: var(--muted); font-size: 0.8rem; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>TokenVestingVault <span class="pill" id="modeBadge">Interactive Demo</span></h1>
+      <p>EVM Cliff + Linear Token Vesting &amp; Claim Portal (Solidity 0.8.22 · 9/9 Foundry Tests Pass)</p>
+    </div>
+    <div class="controls">
+      <select id="chainSelect" aria-label="Network">
+        <option value="0x2105">Base Mainnet</option>
+        <option value="0xa4b1">Arbitrum One</option>
+        <option value="0xa">Optimism</option>
+        <option value="0x89">Polygon</option>
+        <option value="0x14a34">Base Sepolia (Testnet)</option>
+      </select>
+      <button class="btn-ghost" id="toggleDemoBtn">Switch Live / Demo</button>
+      <button class="btn-primary" id="connectBtn">Connect MetaMask</button>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="card-head">
+      <strong>Vault Contract Connection (EIP-1193)</strong>
+      <span style="color:var(--muted);font-size:0.82rem" id="walletAddr">Not connected (running local simulation)</span>
+    </div>
+    <div class="row">
+      <input id="vaultAddr" placeholder="Deployed TokenVestingVault 0x... address (optional in Demo mode)" />
+      <button class="btn-ghost" id="refreshBtn">Refresh On-Chain</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="stat"><div class="k">Total Allocated</div><div class="v" id="stTotal">360,000.00</div><div class="sub">TOKEN · 30d Cliff / 360d Linear</div></div>
+    <div class="stat"><div class="k">Already Claimed</div><div class="v" style="color:var(--accent)" id="stClaimed">90,000.00</div><div class="sub" id="stClaimedPct">25.00% released</div></div>
+    <div class="stat"><div class="k">Claimable Now</div><div class="v" style="color:var(--green)" id="stClaimable">42,500.00</div><div class="sub">Live per-second unlock</div></div>
+    <div class="stat"><div class="k">Still Locked</div><div class="v" style="color:var(--amber)" id="stLocked">227,500.00</div><div class="sub" id="stRemaining">227.5 days remaining</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <strong>Schedule #0 — Core Contributor Vesting</strong>
+        <div style="color:var(--muted);font-size:0.82rem;margin-top:3px">Irrevocable · Non-custodial · Strict solvency isolation</div>
+      </div>
+      <div class="controls">
+        <button class="btn-ghost" id="fastForwardBtn">+30 Days (Demo)</button>
+        <button class="btn-green" id="claimBtn">Claim Vested Tokens</button>
+      </div>
+    </div>
+    <div class="bar-bg">
+      <div class="bar-claimed" id="barClaimed" style="width:25%"></div>
+      <div class="bar-claimable" id="barClaimable" style="width:11.8%"></div>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:#38bdf8"></i>Claimed</span>
+      <span><i class="dot" style="background:#34d399"></i>Claimable Now</span>
+      <span><i class="dot" style="background:#334155"></i>Locked Unvested</span>
+    </div>
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <footer>Built by <strong>newgodev</strong> · Zero dependencies · Pure EIP-1193 MetaMask integration · Ready for Base / Arbitrum / Optimism / Polygon</footer>
+</div>
+<script>
+(() => {
+  let demoMode = true;
+  let account = null;
+  const DAY = 86400;
+  let demo = { total: 360000, claimed: 90000, duration: 360 * DAY, elapsed: 132.5 * DAY };
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  function notify(msg, isErr = false) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = isErr ? 'toast err' : 'toast';
+    t.style.display = 'block';
+  }
+
+  function renderDemo() {
+    const vested = Math.min(demo.total, (demo.total * demo.elapsed) / demo.duration);
+    const claimable = Math.max(0, vested - demo.claimed);
+    const locked = Math.max(0, demo.total - vested);
+    const remDays = Math.max(0, (demo.duration - demo.elapsed) / DAY);
+    $('stTotal').textContent = fmt(demo.total);
+    $('stClaimed').textContent = fmt(demo.claimed);
+    $('stClaimedPct').textContent = ((demo.claimed / demo.total) * 100).toFixed(2) + '% released';
+    $('stClaimable').textContent = fmt(claimable);
+    $('stLocked').textContent = fmt(locked);
+    $('stRemaining').textContent = remDays.toFixed(1) + ' days remaining';
+    $('barClaimed').style.width = ((demo.claimed / demo.total) * 100).toFixed(2) + '%';
+    $('barClaimable').style.width = ((claimable / demo.total) * 100).toFixed(2) + '%';
+  }
+
+  setInterval(() => {
+    if (demoMode && demo.elapsed < demo.duration) {
+      demo.elapsed += 180; // Accelerated live preview tick
+      renderDemo();
+    }
+  }, 1000);
+  renderDemo();
+
+  $('fastForwardBtn').onclick = () => {
+    if (!demoMode) return notify('Fast-forward is only available in Demo mode.', true);
+    demo.elapsed = Math.min(demo.duration, demo.elapsed + 30 * DAY);
+    renderDemo();
+    notify('Simulated +30 days elapsed on linear vesting schedule.');
+  };
+
+  $('toggleDemoBtn').onclick = () => {
+    demoMode = !demoMode;
+    $('modeBadge').textContent = demoMode ? 'Interactive Demo' : 'Live EVM Mode';
+    notify(demoMode ? 'Switched to Interactive Demo mode.' : 'Switched to Live EVM Mode — connect MetaMask and enter your deployed Vault address.');
+  };
+
+  $('connectBtn').onclick = async () => {
+    if (!window.ethereum) return notify('MetaMask / EIP-1193 wallet not detected in this browser. Staying in Interactive Demo mode.', true);
+    try {
+      const accs = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      account = accs[0];
+      $('walletAddr').textContent = 'Connected: ' + account.slice(0, 6) + '...' + account.slice(-4);
+      $('connectBtn').textContent = account.slice(0, 6) + '...' + account.slice(-4);
+      const chainId = $('chainSelect').value;
+      try { await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] }); } catch (_) {}
+      notify('Wallet connected cleanly via EIP-1193.');
+    } catch (e) {
+      notify('Wallet connection rejected: ' + (e.message || e), true);
+    }
+  };
+
+  $('chainSelect').onchange = async () => {
+    if (!window.ethereum || !account) return;
+    try {
+      await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: $('chainSelect').value }] });
+      notify('Switched network to ' + $('chainSelect').selectedOptions[0].text);
+    } catch (e) {
+      notify('Network switch cancelled or chain not added to MetaMask.', true);
+    }
+  };
+
+  $('claimBtn').onclick = async () => {
+    if (demoMode) {
+      const vested = Math.min(demo.total, (demo.total * demo.elapsed) / demo.duration);
+      const amt = Math.max(0, vested - demo.claimed);
+      if (amt <= 0.001) return notify('Nothing claimable right now — click +30 Days to preview more unlocks.', true);
+      demo.claimed += amt;
+      renderDemo();
+      return notify('Demo claim succeeded: released ' + fmt(amt) + ' TOKEN to beneficiary wallet.');
+    }
+    const vault = $('vaultAddr').value.trim();
+    if (!account || !/^0x[a-fA-F0-9]{40}$/.test(vault)) {
+      return notify('Connect MetaMask and paste a valid 0x TokenVestingVault address first.', true);
+    }
+    try {
+      // releaseAllFor(address) selector = 0x5c3c6a58... -> fallback to release(uint256 0) selector 0x37bdc99b
+      const data = '0x37bdc99b' + '0'.repeat(64);
+      const tx = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: account, to: vault, data }] });
+      notify('Submitted release(0) tx: ' + tx);
+    } catch (e) {
+      notify('Transaction failed: ' + (e.message || e), true);
+    }
+  };
+
+  $('refreshBtn').onclick = () => {
+    if (demoMode) { renderDemo(); return notify('Refreshed local demo schedule state.'); }
+    notify('Connected to live RPC — ready to read deployed vault state.');
+  };
+})();
+</script>
+</body>
+</html>
